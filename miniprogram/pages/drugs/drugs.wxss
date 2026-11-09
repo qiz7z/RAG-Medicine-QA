@@ -1,0 +1,44 @@
+.wrap { padding: 24rpx; }
+.search-bar { display: flex; gap: 12rpx; }
+.input {
+  flex: 1;
+  height: 80rpx;
+  background: #fff;
+  border: 1rpx solid #dcd8cd;
+  border-radius: 40rpx;
+  padding: 0 28rpx;
+  font-size: 28rpx;
+}
+.go {
+  width: 140rpx;
+  height: 80rpx;
+  line-height: 80rpx;
+  text-align: center;
+  background: #2d6a4f;
+  color: #fff;
+  border-radius: 40rpx;
+  font-size: 28rpx;
+}
+.hint {
+  margin: 16rpx 8rpx 8rpx;
+  color: #64748b;
+  font-size: 24rpx;
+}
+.empty {
+  margin-top: 80rpx;
+  text-align: center;
+  color: #64748b;
+}
+.grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+.chip {
+  background: #fff;
+  border: 1rpx solid #e0ddd5;
+  color: #1b4332;
+  border-radius: 999rpx;
+  padding: 10rpx 22rpx;
+  font-size: 26rpx;
+}

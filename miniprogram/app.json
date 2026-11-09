@@ -1,0 +1,51 @@
+{
+  "pages": [
+    "pages/login/login",
+    "pages/chat/chat",
+    "pages/search/search",
+    "pages/drugs/drugs",
+    "pages/graph/graph",
+    "pages/memory/memory"
+  ],
+  "window": {
+    "navigationBarBackgroundColor": "#FAF8F1",
+    "navigationBarTitleText": "中国药典问答",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#FAF8F1",
+    "backgroundTextStyle": "dark"
+  },
+  "tabBar": {
+    "color": "#8A9A91",
+    "selectedColor": "#2D6A4F",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "white",
+    "list": [
+      {
+        "pagePath": "pages/chat/chat",
+        "text": "问答",
+        "iconPath": "assets/icons/chat.png",
+        "selectedIconPath": "assets/icons/chat-active.png"
+      },
+      {
+        "pagePath": "pages/search/search",
+        "text": "检索",
+        "iconPath": "assets/icons/search.png",
+        "selectedIconPath": "assets/icons/search-active.png"
+      },
+      {
+        "pagePath": "pages/drugs/drugs",
+        "text": "药典",
+        "iconPath": "assets/icons/leaf.png",
+        "selectedIconPath": "assets/icons/leaf-active.png"
+      },
+      {
+        "pagePath": "pages/memory/memory",
+        "text": "档案",
+        "iconPath": "assets/icons/user.png",
+        "selectedIconPath": "assets/icons/user-active.png"
+      }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

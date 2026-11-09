@@ -1,0 +1,179 @@
+.page { padding: 24rpx 24rpx 48rpx; }
+.search-bar { display: flex; gap: 12rpx; }
+.input {
+  flex: 1;
+  height: 80rpx;
+  background: #fff;
+  border: 1rpx solid #dcd8cd;
+  border-radius: 40rpx;
+  padding: 0 28rpx;
+  font-size: 28rpx;
+}
+.go {
+  width: 140rpx;
+  height: 80rpx;
+  line-height: 80rpx;
+  text-align: center;
+  background: #2d6a4f;
+  color: #fff;
+  border-radius: 40rpx;
+  font-size: 28rpx;
+}
+.empty {
+  margin-top: 80rpx;
+  text-align: center;
+  color: #64748b;
+}
+.stage {
+  position: relative;
+  height: 680rpx;
+  margin: 24rpx 0 8rpx;
+  background: radial-gradient(circle at 50% 50%, #e8f5ee 0%, #faf8f1 62%);
+  border: 1rpx solid #e0ddd5;
+  border-radius: 24rpx;
+  overflow: hidden;
+}
+.edge-line {
+  position: absolute;
+  height: 2rpx;
+  background: #b7d4c2;
+  transform-origin: 0 50%;
+  pointer-events: none;
+  z-index: 0;
+}
+.edge-label {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-size: 20rpx;
+  color: #2d6a4f;
+  background: rgba(250, 248, 241, 0.92);
+  padding: 0 8rpx;
+  border-radius: 8rpx;
+  z-index: 1;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.edge-label.hide { display: none; }
+.hub, .sat {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  width: 128rpx;
+  height: 128rpx;
+  padding: 10rpx;
+  border-radius: 50%;
+  font-size: 22rpx;
+  line-height: 1.2;
+  text-align: center;
+  background: #fff;
+  border: 2rpx solid #cfe3d7;
+  color: #1b4332;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  word-break: break-all;
+}
+.hub {
+  left: 50%;
+  top: 50%;
+  width: 168rpx;
+  height: 168rpx;
+  background: #2d6a4f;
+  color: #fff;
+  border-color: #1b4332;
+  font-weight: 600;
+  font-size: 26rpx;
+  z-index: 2;
+}
+.hub.on, .sat.on {
+  box-shadow: 0 0 0 6rpx rgba(45, 106, 79, 0.18);
+}
+.sat { cursor: pointer; }
+.hub.disease {
+  background: #b45309;
+  border-color: #92400e;
+}
+.hub.graph {
+  background: #1b4332;
+  border-color: #081c15;
+}
+.sat.drug { border-color: #2d6a4f; color: #1b4332; }
+.sat.disease { border-color: #b45309; color: #92400e; }
+.sat.flavor { border-color: #a16207; color: #854d0e; }
+.sat.meridian { border-color: #1d4ed8; color: #1e3a8a; }
+.sat.effect { border-color: #7c3aed; color: #5b21b6; }
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+  justify-content: center;
+  color: #64748b;
+  font-size: 22rpx;
+  margin-bottom: 20rpx;
+}
+.card {
+  background: #fff;
+  border: 1rpx solid #e0ddd5;
+  border-radius: 20rpx;
+  padding: 24rpx;
+}
+.card-kicker {
+  font-size: 22rpx;
+  color: #2d6a4f;
+}
+.card-title {
+  margin-top: 4rpx;
+  font-size: 36rpx;
+  font-weight: 650;
+  color: #1b4332;
+}
+.meta {
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  color: #64748b;
+}
+.overview {
+  margin-top: 12rpx;
+  font-size: 26rpx;
+  color: #334155;
+  line-height: 1.6;
+}
+.actions {
+  display: flex;
+  gap: 12rpx;
+  margin-top: 20rpx;
+}
+.act {
+  flex: 1;
+  text-align: center;
+  padding: 16rpx 0;
+  border-radius: 16rpx;
+}
+.sec-title {
+  margin: 28rpx 8rpx 12rpx;
+  font-size: 26rpx;
+  color: #1b4332;
+  font-weight: 600;
+}
+.sec {
+  background: #fff;
+  border: 1rpx solid #e0ddd5;
+  border-radius: 16rpx;
+  padding: 18rpx 20rpx;
+  margin-bottom: 12rpx;
+}
+.sec-name {
+  font-size: 26rpx;
+  color: #2d6a4f;
+  font-weight: 600;
+}
+.sec-preview {
+  margin-top: 4rpx;
+  font-size: 24rpx;
+  color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

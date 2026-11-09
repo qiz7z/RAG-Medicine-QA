@@ -606,6 +606,7 @@ python scripts/run/run_all.py
 启动后访问：
 - **Web UI**：http://localhost:8501
 - **API 文档**：http://localhost:8000/docs
+- **微信小程序**：用微信开发者工具打开 `miniprogram/`（说明见 [miniprogram/README.md](miniprogram/README.md)）
 
 ### 分步运行
 

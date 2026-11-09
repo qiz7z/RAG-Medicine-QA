@@ -167,6 +167,61 @@ def test_continuation_question_keeps_focus(tmp_path):
     assert dm.resolve_query("它有毒吗？") == "黄麻有毒吗？"
 
 
+def test_compare_two_drugs_former_latter_and_them(tmp_path):
+    dm = _dm(tmp_path)
+    dm.llm_client = _CountingLLM()
+    dm.add_user_message("人参和黄芪哪个补气？", "人参和黄芪哪个补气？")
+    dm.add_assistant_message("…")
+    assert dm.candidate_drugs == ["人参", "黄芪"]
+    assert dm.current_drug == "黄芪"
+    assert dm.resolve_query("后者呢？") == "黄芪呢？"
+    assert dm.resolve_query("前者的性味呢？") == "人参的性味呢？"
+    assert dm.resolve_query("它们有什么禁忌？") == "人参和黄芪有什么禁忌？"
+    assert dm.llm_client.calls == 0
+
+
+def test_section_followup_fills_current_drug(tmp_path):
+    dm = _dm(tmp_path)
+    dm.llm_client = _CountingLLM()
+    dm.add_user_message("人参的性味归经是什么？", "人参的性味归经是什么？")
+    dm.add_assistant_message("…")
+    assert dm.current_section == "性味与归经"
+    assert dm.resolve_query("那用量呢？") == "人参的用法与用量"
+    assert dm.resolve_query("含量测定怎么做") == "含量测定怎么做", "完整问句不要强行加药名"
+    assert dm.llm_client.calls == 0
+
+
+def test_working_state_text_and_recent_users(tmp_path):
+    dm = _dm(tmp_path)
+    dm.add_user_message("人参的性味", "人参的性味")
+    dm.add_assistant_message("甘。")
+    dm.add_user_message("黄芪的功能主治", "黄芪的功能主治")
+    dm.add_assistant_message("补气。")
+    state = dm.get_working_state_text()
+    assert "当前关注：黄芪" in state
+    assert "人参" in state and "黄芪" in state
+    recent = dm.get_recent_user_queries(2)
+    assert recent[-1] == "黄芪的功能主治"
+    assert all("补气" not in q for q in recent), "不应把助手回答当作用户问句"
+
+
+def test_prompt_uses_working_state_not_full_transcript():
+    from generation.prompts import build_prompt
+    msgs = build_prompt(
+        "黄芪能补气吗",
+        [{"drug_name": "黄芪", "content": "补气"}],
+        working_state="当前关注：黄芪",
+        recent_user_turns=["人参的性味", "黄芪的功能主治"],
+        chat_history=[
+            {"role": "assistant", "content": "这是一段很长的助手回答不该出现在工作记忆里"},
+        ],
+    )
+    content = msgs[-1]["content"]
+    assert "本场对话焦点" in content
+    assert "用户最近问过" in content
+    assert "很长的助手回答" not in content
+
+
 def test_off_catalog_focus_restored_from_history(tmp_path):
     """重启后表外实体的焦点也要恢复"""
     store = MemoryStore(str(tmp_path / "m.db"))
@@ -177,3 +232,35 @@ def test_off_catalog_focus_restored_from_history(tmp_path):
     dm2 = DialogueManager(session_id="s10", store=store, drug_names=DRUGS)
     assert dm2.current_drug == "黄麻"
     assert dm2.resolve_query("它能补血吗？") == "黄麻能补血吗？"
+
+
+def test_open_questions_live_slot_and_prompt(tmp_path):
+    dm = _dm(tmp_path)
+    dm.update_open_questions("黄麻什么口味", answered=False)
+    state = dm.get_working_state_text()
+    assert "未决：黄麻什么口味" in state
+
+    dm.update_open_questions("黄麻什么口味", answered=True)
+    assert "未决" not in dm.get_working_state_text()
+
+    dm.add_user_message("黄麻什么口味？", "黄麻什么口味？")
+    dm.add_assistant_message("药典中未收录相关信息。")
+    dm._rebuild_open_questions()
+    assert any("黄麻" in q for q in dm.open_questions)
+
+    store = MemoryStore(str(tmp_path / "m.db"))
+    dm2 = DialogueManager(session_id="s", store=store, drug_names=DRUGS)
+    assert any("黄麻" in q for q in dm2.open_questions), "重启后未决槽应从历史重建"
+
+
+def test_summary_open_questions_go_to_working_state_not_summary_block(tmp_path):
+    dm = _dm(tmp_path)
+    dm.summary = {
+        "focus": "人参 · 性味与归经",
+        "asked_sections": ["性味与归经"],
+        "open_questions": ["含量测定限度未收录"],
+    }
+    dm._merge_summary_open_questions(dm.summary)
+    assert "未决：含量测定限度未收录" in dm.get_working_state_text()
+    assert "未解决" not in dm.get_summary_text()
+    assert "当前关注：人参" in dm.get_summary_text()

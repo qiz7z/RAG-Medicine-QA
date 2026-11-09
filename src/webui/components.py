@@ -98,6 +98,43 @@ def render_assistant_meta(
     )
 
 
+def render_reference_images(
+    images: Optional[List[Dict]] = None,
+    drug_name: str = "",
+    disclaimer: str = "",
+):
+    """渲染最多三张形态参考图。"""
+    if not images:
+        return
+    cards = []
+    for img in images[:3]:
+        src = html.escape(img.get("thumb_url") or "")
+        href = html.escape(img.get("page_url") or img.get("thumb_url") or "#")
+        title = html.escape(img.get("title") or drug_name or "参考图")
+        if not src:
+            continue
+        cards.append(
+            f'<a class="ref-image" href="{href}" target="_blank" rel="noopener">'
+            f'<img src="{src}" alt="{title}" />'
+            f"</a>"
+        )
+    if not cards:
+        return
+    label = html.escape(drug_name or "药材")
+    note = html.escape(
+        disclaimer
+        or "网络形态参考图，非药典原图，不能用于鉴别或购药。"
+    )
+    st.markdown(
+        f'<div class="ref-images">'
+        f'<div class="ref-images-label">{label} · 形态参考</div>'
+        f'<div class="ref-images-row">{"".join(cards)}</div>'
+        f'<div class="ref-images-note">{note}</div>'
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+
+
 def render_header(title: str, subtitle: str = "", eyebrow: str = ""):
     """渲染页面标题栏"""
     if eyebrow:

@@ -1,0 +1,24 @@
+<view class="wrap">
+  <view class="search-bar">
+    <input
+      class="input"
+      value="{{keyword}}"
+      placeholder="输入药名，如 黄芪"
+      confirm-type="search"
+      bindinput="onInput"
+      bindconfirm="onSearch"
+    />
+    <view class="go" bindtap="onSearch">查询</view>
+  </view>
+  <view class="hint">{{totalText}}</view>
+  <view wx:if="{{loading}}" class="empty">正在加载药品列表…</view>
+  <view class="grid" wx:else>
+    <view
+      class="chip"
+      wx:for="{{drugs}}"
+      wx:key="*this"
+      bindtap="askDrug"
+      data-name="{{item}}"
+    >{{item}}</view>
+  </view>
+</view>

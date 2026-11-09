@@ -41,6 +41,7 @@ FACT_TYPE_LABELS = {
 # 关键词前置过滤：命中才值得调 LLM（确定性规则，成本闸门）
 FACT_SIGNAL_WORDS = (
     "过敏", "不能吃", "不能用", "忌口", "不良反应",
+    "起疹", "皮疹", "疹子", "喘不过",
     "在吃", "在服", "正在吃", "正在服", "正在服用", "吃着", "用着",
     "怀孕", "孕妇", "哺乳", "备孕",
     "孩子", "儿童", "小孩", "宝宝", "老人", "老年",
@@ -68,8 +69,9 @@ FACTS_PROMPT = """你是用户事实抽取助手。阅读下面的对话，只�
 
 要求：
 1. 只抽用户自身的情况，不抽「问了什么药」（那是会话摘要的事）；
-2. 药名保留药典原名，不要改写；content 不超过 20 字；
-3. 没有新事实就给空数组；只输出 JSON，不要解释、不要代码块标记。
+2. **只根据「用户:」开头的句子抽取**。助手回复里的药典禁忌（如「孕妇慎用」）不是用户情况，禁止写成事实；
+3. 药名保留药典原名，不要改写；content 不超过 20 字；
+4. 没有新事实就给空数组；只输出 JSON，不要解释、不要代码块标记。
 
 ## 已有事实
 {current_facts}
@@ -94,13 +96,19 @@ def _turn_field(turn, name: str) -> str:
     return (value or '').strip()
 
 
-def build_history_text(history: List, limit: int = 8) -> str:
-    """把最近若干轮拼成纯文本，供事实抽取 prompt 使用"""
+def build_history_text(history: List, limit: int = 8, user_only: bool = False) -> str:
+    """把最近若干轮拼成纯文本，供事实抽取 prompt 使用。
+
+    user_only=True 时丢掉助手回复，避免把药典「孕妇慎用」抽成用户怀孕。
+    """
     lines = []
-    for turn in history[-limit:]:
+    turns = history[-limit:]
+    for turn in turns:
         role = _turn_field(turn, 'role')
         content = _turn_field(turn, 'content')
         if not content:
+            continue
+        if user_only and role != 'user':
             continue
         label = '用户' if role == 'user' else '助手'
         lines.append(f"{label}: {content[:300]}")
@@ -176,7 +184,7 @@ def extract_facts(llm_client, history: List, current_facts: str = '') -> Optiona
     """调 LLM 抽取用户事实；任何异常都返回 None（调用方静默跳过）"""
     if not llm_client or not history:
         return None
-    history_text = build_history_text(history)
+    history_text = build_history_text(history, user_only=True)
     if not history_text:
         return None
 

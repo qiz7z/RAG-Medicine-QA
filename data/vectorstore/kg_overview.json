@@ -1,0 +1,144 @@
+{
+  "db": "/data/lzq/RAG-ChineseMedicine-QA/data/vectorstore/metadata.db",
+  "stats": {
+    "nodes": 14264,
+    "edges": 45366,
+    "drugs": 2672,
+    "diseases": 5855,
+    "relations": {
+      "来源": 2581,
+      "功效": 5126,
+      "主治": 16001,
+      "用法": 4014,
+      "注意": 2167,
+      "组成": 11500,
+      "性味": 1640,
+      "归经": 2035,
+      "配伍禁忌": 129,
+      "炮制": 173
+    }
+  },
+  "hubs": [
+    {
+      "id": "drug:黄芪",
+      "label": "黄芪",
+      "kind": "drug"
+    },
+    {
+      "id": "drug:黄连",
+      "label": "黄连",
+      "kind": "drug"
+    },
+    {
+      "id": "drug:射麻口服液",
+      "label": "射麻口服液",
+      "kind": "drug"
+    },
+    {
+      "id": "drug:三七血伤宁胶囊",
+      "label": "三七血伤宁胶囊",
+      "kind": "drug"
+    },
+    {
+      "id": "drug:糖脉康片",
+      "label": "糖脉康片",
+      "kind": "drug"
+    },
+    {
+      "id": "drug:糖脉康颗粒",
+      "label": "糖脉康颗粒",
+      "kind": "drug"
+    },
+    {
+      "id": "drug:黄氏响声丸",
+      "label": "黄氏响声丸",
+      "kind": "drug"
+    },
+    {
+      "id": "drug:桂枝茯苓胶囊",
+      "label": "桂枝茯苓胶囊",
+      "kind": "drug"
+    },
+    {
+      "id": "drug:仁青常覚",
+      "label": "仁青常覚",
+      "kind": "drug"
+    },
+    {
+      "id": "drug:糖脉康胶囊",
+      "label": "糖脉康胶囊",
+      "kind": "drug"
+    },
+    {
+      "id": "drug:芪冬颐心口服液",
+      "label": "芪冬颐心口服液",
+      "kind": "drug"
+    },
+    {
+      "id": "drug:鼻咽灵片",
+      "label": "鼻咽灵片",
+      "kind": "drug"
+    },
+    {
+      "id": "disease:自汗",
+      "label": "自汗",
+      "kind": "disease"
+    },
+    {
+      "id": "disease:盗汗",
+      "label": "盗汗",
+      "kind": "disease"
+    },
+    {
+      "id": "disease:糖尿病气阴两虚兼血瘀",
+      "label": "糖尿病气阴两虚兼血瘀",
+      "kind": "disease"
+    },
+    {
+      "id": "disease:2型糖尿病并发症",
+      "label": "2型糖尿病并发症",
+      "kind": "disease"
+    },
+    {
+      "id": "disease:倦怠乏力",
+      "label": "倦怠乏力",
+      "kind": "disease"
+    },
+    {
+      "id": "disease:气短懒言",
+      "label": "气短懒言",
+      "kind": "disease"
+    },
+    {
+      "id": "disease:五心烦热",
+      "label": "五心烦热",
+      "kind": "disease"
+    },
+    {
+      "id": "disease:口渴喜饮",
+      "label": "口渴喜饮",
+      "kind": "disease"
+    },
+    {
+      "id": "disease:胸中闷痛",
+      "label": "胸中闷痛",
+      "kind": "disease"
+    },
+    {
+      "id": "disease:肢体麻木或刺痛",
+      "label": "肢体麻木或刺痛",
+      "kind": "disease"
+    },
+    {
+      "id": "disease:便秘",
+      "label": "便秘",
+      "kind": "disease"
+    },
+    {
+      "id": "disease:舌质红少津",
+      "label": "舌质红少津",
+      "kind": "disease"
+    }
+  ],
+  "overview": "全库 14264 个实体、45366 条关系（药 2672 / 病证 5855）。主治 16001、组成 11500、功效 5126、用法 4014、来源 2581、注意 2167。点节点进入该实体邻域。"
+}

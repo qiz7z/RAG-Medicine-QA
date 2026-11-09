@@ -59,6 +59,30 @@ class MetadataStore:
         self.conn.execute('CREATE INDEX IF NOT EXISTS idx_section ON chunks(section)')
         self.conn.execute('CREATE INDEX IF NOT EXISTS idx_chunk_type ON chunks(chunk_type)')
         self.conn.execute('CREATE INDEX IF NOT EXISTS idx_parent_drug ON chunks(parent_drug)')
+        self.conn.execute('''
+            CREATE TABLE IF NOT EXISTS kg_triples (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                head TEXT NOT NULL,
+                relation TEXT NOT NULL,
+                tail TEXT NOT NULL,
+                head_type TEXT NOT NULL DEFAULT 'drug',
+                tail_type TEXT NOT NULL DEFAULT 'other',
+                drug_name TEXT,
+                evidence TEXT,
+                source TEXT NOT NULL DEFAULT 'llm',
+                created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+            )
+        ''')
+        self.conn.execute(
+            'CREATE UNIQUE INDEX IF NOT EXISTS idx_kg_spo '
+            'ON kg_triples(head, relation, tail)'
+        )
+        self.conn.execute(
+            'CREATE INDEX IF NOT EXISTS idx_kg_head ON kg_triples(head)'
+        )
+        self.conn.execute(
+            'CREATE INDEX IF NOT EXISTS idx_kg_tail ON kg_triples(tail)'
+        )
         self.conn.commit()
 
     # ----------------------------------------------------------
@@ -240,6 +264,84 @@ class MetadataStore:
             params.append(category)
         sql += " GROUP BY drug_name"
         return {r["drug_name"]: r["n"] for r in self.conn.execute(sql, params).fetchall()}
+
+    def upsert_kg_triples(self, triples: List[Dict[str, Any]]) -> int:
+        """写入知识图谱三元组，重复主谓宾则忽略。返回新写入条数。"""
+        if not triples:
+            return 0
+        rows = []
+        for t in triples:
+            head = (t.get("head") or "").strip()
+            rel = (t.get("relation") or "").strip()
+            tail = (t.get("tail") or "").strip()
+            if not (head and rel and tail):
+                continue
+            rows.append((
+                head[:40],
+                rel[:20],
+                tail[:40],
+                (t.get("head_type") or "drug")[:20],
+                (t.get("tail_type") or "other")[:20],
+                (t.get("drug_name") or head)[:40],
+                (t.get("evidence") or "")[:120],
+                (t.get("source") or "llm")[:20],
+            ))
+        if not rows:
+            return 0
+        before = self.conn.total_changes
+        self.conn.executemany(
+            'INSERT OR IGNORE INTO kg_triples '
+            '(head, relation, tail, head_type, tail_type, drug_name, evidence, source) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            rows,
+        )
+        self.conn.commit()
+        return max(self.conn.total_changes - before, 0)
+
+    def replace_all_kg_triples(self, triples: List[Dict[str, Any]]) -> int:
+        """清空后重写三元组表。"""
+        self.conn.execute("DELETE FROM kg_triples")
+        self.conn.commit()
+        return self.upsert_kg_triples(triples)
+
+    def load_all_kg_triples(self) -> List[Dict]:
+        """全量三元组，构建完整图谱用。"""
+        rows = self.conn.execute(
+            "SELECT head, relation, tail, head_type, tail_type, drug_name, evidence, source "
+            "FROM kg_triples"
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def load_kg_triples(self, name: str, as_head: bool = True, as_tail: bool = True,
+                        limit: int = 80) -> List[Dict]:
+        """按节点名取出三元组（作头或作尾）。"""
+        name = (name or "").strip()
+        if not name:
+            return []
+        clauses, params = [], []
+        if as_head:
+            clauses.append("head = ?")
+            params.append(name)
+        if as_tail:
+            clauses.append("tail = ?")
+            params.append(name)
+        if not clauses:
+            return []
+        sql = (
+            "SELECT head, relation, tail, head_type, tail_type, drug_name, evidence, source "
+            f"FROM kg_triples WHERE {' OR '.join(clauses)} LIMIT ?"
+        )
+        params.append(limit)
+        return [dict(r) for r in self.conn.execute(sql, params).fetchall()]
+
+    def kg_extracted_drugs(self) -> set:
+        rows = self.conn.execute(
+            "SELECT DISTINCT drug_name FROM kg_triples WHERE source = 'llm' AND drug_name != ''"
+        ).fetchall()
+        return {r["drug_name"] for r in rows if r["drug_name"]}
+
+    def kg_triple_count(self) -> int:
+        return int(self.conn.execute("SELECT COUNT(*) FROM kg_triples").fetchone()[0])
 
     def get_all_drug_names(self) -> List[str]:
         """获取所有不重复的药品名"""

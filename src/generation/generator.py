@@ -278,16 +278,15 @@ class Generator:
         retrieval_results = [r.to_dict() for r in retrieval_response.results]
 
         if retrieval_results:
-            chat_history = (
-                dm.get_history_messages()
-                if self.enable_dialogue else None
-            )
             messages = build_prompt(
                 user_query=resolved_query,
                 retrieval_results=retrieval_results,
-                chat_history=chat_history,
-                memory_summary=dm.get_summary_text(),
-                user_facts=dm.get_facts_text(),
+                working_state=dm.get_working_state_text() if self.enable_dialogue else "",
+                recent_user_turns=(
+                    dm.get_recent_user_queries(2) if self.enable_dialogue else None
+                ),
+                memory_summary=dm.get_summary_text() if self.enable_dialogue else "",
+                user_facts=dm.get_facts_text(pending_user_text=query),
             )
         else:
             # 无检索结果时使用空结果 Prompt
@@ -320,6 +319,8 @@ class Generator:
         if self.enable_dialogue:
             dm.add_user_message(query, resolved_query)
             dm.add_assistant_message(final_answer)
+            answered = bool(retrieval_results) and not dm.is_unanswered_answer(final_answer)
+            dm.update_open_questions(resolved_query, answered=answered)
 
         total_latency = time.time() - total_start
 
@@ -394,16 +395,15 @@ class Generator:
 
         # 3. Prompt 构建
         if retrieval_results:
-            chat_history = (
-                dm.get_history_messages()
-                if self.enable_dialogue else None
-            )
             messages = build_prompt(
                 user_query=resolved_query,
                 retrieval_results=retrieval_results,
-                chat_history=chat_history,
-                memory_summary=dm.get_summary_text(),
-                user_facts=dm.get_facts_text(),
+                working_state=dm.get_working_state_text() if self.enable_dialogue else "",
+                recent_user_turns=(
+                    dm.get_recent_user_queries(2) if self.enable_dialogue else None
+                ),
+                memory_summary=dm.get_summary_text() if self.enable_dialogue else "",
+                user_facts=dm.get_facts_text(pending_user_text=query),
             )
         else:
             messages = build_no_result_prompt(resolved_query)
@@ -433,6 +433,8 @@ class Generator:
         if self.enable_dialogue:
             dm.add_user_message(query, resolved_query)
             dm.add_assistant_message(final_answer)
+            answered = bool(retrieval_results) and not dm.is_unanswered_answer(final_answer)
+            dm.update_open_questions(resolved_query, answered=answered)
 
         # 7. 返回元数据（来源、引用、一致性检查等）
         sources = []

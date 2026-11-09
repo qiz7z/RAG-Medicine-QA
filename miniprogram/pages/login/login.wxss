@@ -1,0 +1,57 @@
+.screen {
+  min-height: 100vh;
+  padding: 160rpx 48rpx 80rpx;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.hero {
+  text-align: center;
+  margin-bottom: 64rpx;
+}
+
+.logo {
+  width: 128rpx;
+  height: 128rpx;
+}
+
+.title {
+  margin-top: 24rpx;
+  font-size: 44rpx;
+  font-weight: 650;
+  color: #1b4332;
+}
+
+.sub {
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  color: #64748b;
+}
+
+.card-title {
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #1b4332;
+}
+
+.card-body {
+  margin: 16rpx 0 32rpx;
+  font-size: 26rpx;
+  color: #64748b;
+  line-height: 1.7;
+}
+
+.enter {
+  width: 100%;
+}
+
+.foot {
+  margin-top: auto;
+  padding-top: 48rpx;
+  text-align: center;
+  font-size: 22rpx;
+  color: #94a3b8;
+  line-height: 1.6;
+}

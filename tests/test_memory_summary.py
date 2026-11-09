@@ -79,9 +79,9 @@ def test_build_prompt_includes_summary():
         memory_summary="当前关注：人参 · 性味与归经",
     )
     content = msgs[-1]["content"]
-    assert "用户记忆" in content
+    assert "更早的会话摘要" in content
     assert "人参 · 性味与归经" in content
-    assert content.index("用户记忆") < content.index("药典参考资料")
+    assert content.index("更早的会话摘要") < content.index("药典参考资料")
 
 
 def test_total_turns_survives_history_trim(tmp_path):

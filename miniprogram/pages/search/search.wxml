@@ -1,0 +1,23 @@
+<view class="wrap">
+  <view class="search-bar">
+    <input
+      class="input"
+      value="{{query}}"
+      placeholder="输入药品、症状或章节关键词"
+      confirm-type="search"
+      bindinput="onInput"
+      bindconfirm="onSearch"
+    />
+    <view class="go" bindtap="onSearch">检索</view>
+  </view>
+  <view class="hint" wx:if="{{latencyMs}}">命中 {{results.length}} 条 · {{latencyMs}} ms</view>
+
+  <view wx:if="{{loading}}" class="empty">正在检索…</view>
+  <view wx:elif="{{searched && !results.length}}" class="empty">未找到相关结果，换个关键词试试</view>
+
+  <view class="card" wx:for="{{results}}" wx:key="chunk_id">
+    <view class="title" bindtap="openGraph" data-name="{{item.drug_name}}">{{item.drug_name}} · {{item.section}} · 图谱</view>
+    <view class="score">相关度 {{item.score}}</view>
+    <view class="body">{{item.content}}</view>
+  </view>
+</view>

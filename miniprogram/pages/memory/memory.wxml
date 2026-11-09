@@ -1,0 +1,17 @@
+<view class="wrap">
+  <view class="guest">
+    <view class="guest-label">当前游客</view>
+    <view class="guest-id">{{guestId}}</view>
+    <view class="guest-exit" bindtap="onExitGuest">退出游客</view>
+  </view>
+  <view class="lead">对话里提到的过敏、在服药等情况会记在这里，回答时会参考。可删除。</view>
+  <view wx:if="{{loading}}" class="empty">加载中…</view>
+  <view wx:elif="{{!facts.length}}" class="empty">暂无记录</view>
+  <view class="card" wx:for="{{facts}}" wx:key="id">
+    <view class="body">
+      <view class="tag">{{item.type_label}}</view>
+      <view class="content">{{item.content}}</view>
+    </view>
+    <view class="del" bindtap="onDelete" data-id="{{item.id}}">删除</view>
+  </view>
+</view>

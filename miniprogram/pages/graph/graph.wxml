@@ -1,0 +1,82 @@
+<view class="page">
+  <view class="search-bar">
+    <input
+      class="input"
+      value="{{keyword}}"
+      placeholder="留空看全库总览，或输入人参、感冒"
+      confirm-type="search"
+      bindinput="onInput"
+      bindconfirm="onSearch"
+    />
+    <view class="go" bindtap="onSearch">查看</view>
+  </view>
+
+  <view wx:if="{{loading}}" class="empty">正在组装图谱…</view>
+  <view wx:elif="{{error}}" class="empty">{{error}}</view>
+
+  <block wx:elif="{{center}}">
+    <view class="stage">
+      <view
+        wx:for="{{lines}}"
+        wx:key="id"
+        class="edge-line"
+        style="left: {{item.left}}%; top: {{item.top}}%; width: {{item.length}}%; transform: rotate({{item.deg}}deg);"
+      ></view>
+      <view
+        wx:for="{{lines}}"
+        wx:key="id"
+        class="edge-label {{item.showLabel ? '' : 'hide'}}"
+        style="left: {{item.midLeft}}%; top: {{item.midTop}}%;"
+      >{{item.label}}</view>
+      <view
+        wx:for="{{satellites}}"
+        wx:key="id"
+        class="sat {{item.kind}} {{item.relation}} {{item.id === selectedId ? 'on' : ''}}"
+        style="left: {{item.left}}%; top: {{item.top}}%;"
+        bindtap="onTapNode"
+        data-id="{{item.id}}"
+      >{{item.label}}</view>
+      <view
+        class="hub {{center.kind}} {{selectedId === centerId ? 'on' : ''}}"
+        bindtap="onTapNode"
+        data-id="{{centerId}}"
+      >{{center.name}}</view>
+    </view>
+
+    <view class="legend">
+      <text>绿点药品</text>
+      <text>橙点病证</text>
+      <text>连线旁为关系</text>
+    </view>
+
+    <view class="card">
+      <view class="card-kicker">{{selectedHint}}</view>
+      <view class="card-title">{{selectedLabel}}</view>
+      <view class="meta" wx:if="{{center.pinyin || center.category}}">
+        {{center.pinyin}} {{center.latin}} · {{center.category}}
+      </view>
+      <view class="overview" wx:if="{{selectedPreview}}">{{selectedPreview}}</view>
+      <view class="actions">
+        <view class="btn-primary act" bindtap="askDrug">去提问</view>
+        <view
+          class="btn-ghost act"
+          wx:if="{{canEnter}}"
+          bindtap="enterSelected"
+        >进入该节点图谱</view>
+      </view>
+    </view>
+
+    <view class="sec-title">{{center.kind === 'graph' ? '关系类型' : (center.kind === 'disease' ? '相连药品' : '相连关系')}}</view>
+    <view
+      class="sec"
+      wx:for="{{center.sections}}"
+      wx:key="name"
+      bindtap="onTapSection"
+      data-name="{{item.name}}"
+      data-preview="{{item.preview}}"
+    >
+      <view class="sec-name">{{item.name}}</view>
+      <view class="sec-preview">{{item.preview}}</view>
+    </view>
+  </block>
+</view>

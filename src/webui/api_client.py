@@ -192,6 +192,16 @@ class APIClient:
     # 药品列表
     # ========================================================
 
+    def reference_images(self, q: str, limit: int = 3) -> Dict[str, Any]:
+        """药材形态参考图（网络图片，非药典原图）"""
+        r = self.session.get(
+            f"{self.base_url}/api/v1/images",
+            params={"q": q, "limit": limit},
+            timeout=(5, 12),
+        )
+        r.raise_for_status()
+        return r.json()
+
     def list_drugs(
         self,
         keyword: Optional[str] = None,
@@ -217,6 +227,21 @@ class APIClient:
 
         r = self.session.get(
             f"{self.base_url}/api/v1/drugs",
+            params=params,
+            timeout=self.timeout,
+        )
+        r.raise_for_status()
+        return r.json()
+
+    def drug_graph(self, q: str = "", relation: str = None, max_neighbors: int = 32) -> Dict[str, Any]:
+        """知识图谱：q 为空时返回全库枢纽总览。"""
+        params: Dict[str, Any] = {"max_neighbors": max_neighbors}
+        if q:
+            params["q"] = q
+        if relation:
+            params["relation"] = relation
+        r = self.session.get(
+            f"{self.base_url}/api/v1/graph",
             params=params,
             timeout=self.timeout,
         )
@@ -249,6 +274,24 @@ class APIClient:
         """获取会话详情（含对话历史）"""
         r = self.session.get(
             f"{self.base_url}/api/v1/sessions/{session_id}",
+            timeout=self.timeout,
+        )
+        r.raise_for_status()
+        return r.json()
+
+    def list_facts(self) -> Dict[str, Any]:
+        """当前身份的长期记忆"""
+        r = self.session.get(
+            f"{self.base_url}/api/v1/memory/facts",
+            timeout=self.timeout,
+        )
+        r.raise_for_status()
+        return r.json()
+
+    def delete_fact(self, fact_id: int) -> Dict[str, Any]:
+        """删除一条长期记忆"""
+        r = self.session.delete(
+            f"{self.base_url}/api/v1/memory/facts/{fact_id}",
             timeout=self.timeout,
         )
         r.raise_for_status()

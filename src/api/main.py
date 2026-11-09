@@ -9,11 +9,14 @@ API 端点：
   POST /api/v1/chat/stream   - 流式问答（SSE 实时输出）
   GET  /api/v1/search        - 检索查询
   GET  /api/v1/drugs         - 药品列表查询
+  GET  /api/v1/graph         - 知识图谱（空查询=全图总览）
   GET  /api/v1/stats         - 系统统计信息
   GET  /api/v1/health        - 健康检查
   GET  /api/v1/sessions      - 会话列表
   POST /api/v1/sessions      - 创建会话
   DELETE /api/v1/sessions/{id} - 删除会话
+  GET  /api/v1/memory/facts  - 当前用户长期记忆
+  DELETE /api/v1/memory/facts/{id} - 删除一条长期记忆
   GET  /docs                 - Swagger UI 文档
 
 启动方式：
@@ -38,9 +41,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from api.schemas import (
     ChatRequest, ChatResponse, SourceItem,
     SearchRequest, SearchResultItem, SearchResponse,
-    DrugListResponse,
+    DrugListResponse, DrugGraphResponse,
     HealthResponse, StatsResponse,
     SessionCreateResponse, SessionInfo, SessionListResponse,
+    ImageSearchResponse, ReferenceImageItem,
+    UserFactItem, UserFactListResponse,
     ErrorResponse,
 )
 from api.session import SessionManager
@@ -122,6 +127,7 @@ app = FastAPI(
 - **多轮对话**：支持上下文理解和指代消解
 - **检索查询**：支持按药品名、章节过滤的精确检索
 - **药品列表**：查询药典收录的所有药品
+- **知识图谱**：以一味药为中心查看饮片、成方组成等可点击关系
 
 ## 技术架构
 - 检索：FAISS 向量检索 + BM25 关键词检索 + RRF 融合 + BGE 重排
@@ -432,6 +438,68 @@ async def list_drugs(
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
 
 
+@app.get("/api/v1/graph", response_model=DrugGraphResponse, tags=["药品"])
+async def drug_graph(
+    q: Optional[str] = Query(None, max_length=80, description="药名/病证；不传则返回全图枢纽总览"),
+    relation: Optional[str] = Query(None, max_length=20, description="限定关系，如 主治、组成、性味"),
+    max_neighbors: int = Query(32, ge=6, le=80, description="邻域或总览节点上限"),
+):
+    """完整知识图谱：空查询看全库枢纽，有查询看该实体的主治/组成/性味等邻域。"""
+    from retrieval.knowledge_graph import query_graph
+
+    store = get_meta_store()
+    try:
+        graph = query_graph(store, query=q or "", relation=relation, max_neighbors=max_neighbors)
+    except Exception as e:
+        logger.error(f"知识图谱构建失败: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"图谱查询失败: {str(e)}")
+    if not graph:
+        raise HTTPException(status_code=404, detail="未在药典中找到该药品或病证")
+    return DrugGraphResponse(**graph)
+
+
+# ============================================================
+# 形态参考图
+# ============================================================
+
+@app.get("/api/v1/images", response_model=ImageSearchResponse, tags=["检索"])
+async def reference_images(
+    q: str = Query(..., min_length=1, max_length=80, description="药名或问句"),
+    limit: int = Query(3, ge=1, le=6, description="返回图片数"),
+):
+    """检索药材形态参考图（网络图片，非药典原图）。
+
+    仅在能识别出药典药名时检索；否则返回空列表，避免乱推无关图片。
+    """
+    from retrieval.image_search import (
+        DISCLAIMER,
+        pick_drug_name,
+        search_reference_images,
+    )
+
+    parser = None
+    try:
+        parser = get_generator().retriever.query_parser
+    except Exception:
+        parser = None
+    drug = pick_drug_name(q, parser=parser)
+    if not drug:
+        return ImageSearchResponse(
+            query=q,
+            drug_name="",
+            images=[],
+            disclaimer=DISCLAIMER,
+        )
+
+    items = search_reference_images(drug, limit=limit)
+    return ImageSearchResponse(
+        query=q,
+        drug_name=drug,
+        images=[ReferenceImageItem(**it) for it in items],
+        disclaimer=DISCLAIMER,
+    )
+
+
 # ============================================================
 # 会话管理
 # ============================================================
@@ -492,6 +560,44 @@ async def get_session_info(
     )
 
 
+@app.get("/api/v1/memory/facts", response_model=UserFactListResponse, tags=["记忆"])
+async def list_user_facts(
+    x_user_id: str = Header(default="default", alias="X-User-Id"),
+):
+    """列出当前身份的长期记忆（过敏 / 在服药 / 人群 / 病况）"""
+    from memory.store import get_memory_store
+    from memory.facts import FACT_TYPE_LABELS
+
+    rows = get_memory_store().load_facts(x_user_id)
+    facts = [
+        UserFactItem(
+            id=int(r["id"]),
+            fact_type=r.get("fact_type") or "other",
+            type_label=FACT_TYPE_LABELS.get(r.get("fact_type") or "", "其他"),
+            content=r.get("content") or "",
+            protected=bool(r.get("protected")),
+            updated_at=r.get("updated_at") or "",
+        )
+        for r in rows
+        if r.get("content")
+    ]
+    return UserFactListResponse(total=len(facts), facts=facts)
+
+
+@app.delete("/api/v1/memory/facts/{fact_id}", tags=["记忆"])
+async def delete_user_fact(
+    fact_id: int,
+    x_user_id: str = Header(default="default", alias="X-User-Id"),
+):
+    """删除一条长期记忆（只能删自己的）"""
+    from memory.store import get_memory_store
+
+    n = get_memory_store().delete_fact_by_id(x_user_id, fact_id)
+    if n:
+        return {"message": "已删除", "id": fact_id}
+    raise HTTPException(status_code=404, detail="事实不存在或不属于当前用户")
+
+
 @app.delete("/api/v1/sessions/{session_id}", tags=["会话"])
 async def delete_session(session_id: str):
     """删除会话"""
@@ -517,8 +623,10 @@ async def root():
             "chat_stream": "POST /api/v1/chat/stream",
             "search": "GET /api/v1/search",
             "drugs": "GET /api/v1/drugs",
+            "images": "GET /api/v1/images",
             "health": "GET /api/v1/health",
             "stats": "GET /api/v1/stats",
             "sessions": "GET /api/v1/sessions",
+            "memory_facts": "GET /api/v1/memory/facts",
         },
     }

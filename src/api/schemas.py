@@ -118,9 +118,89 @@ class DrugListResponse(BaseModel):
     drugs: List[str] = Field(..., description="药品名列表")
 
 
+class GraphNode(BaseModel):
+    id: str
+    label: str
+    kind: str = Field(..., description="drug / 预留扩展")
+    relation: str = Field(..., description="center / parent / yinpian / ingredient / in_formula …")
+    hint: str = ""
+
+
+class GraphEdge(BaseModel):
+    source: str
+    target: str
+    relation: str
+    label: str = Field("", description="关系中文名，如 主治、组成")
+
+
+class GraphSection(BaseModel):
+    name: str
+    chunk_type: str = ""
+    preview: str = ""
+
+
+class GraphCenter(BaseModel):
+    name: str
+    kind: str = Field("drug", description="drug / disease / graph")
+    pinyin: str = ""
+    latin: str = ""
+    category: str = ""
+    is_yinpian: bool = False
+    is_sub_formulation: bool = False
+    parent_drug: str = ""
+    overview: str = ""
+    sections: List[GraphSection] = Field(default_factory=list)
+
+
+class GraphStats(BaseModel):
+    nodes: int = 0
+    edges: int = 0
+    drugs: int = 0
+    diseases: int = 0
+    relations: Dict[str, int] = Field(default_factory=dict)
+
+
+class DrugGraphResponse(BaseModel):
+    query: str = ""
+    center: GraphCenter
+    nodes: List[GraphNode] = Field(default_factory=list)
+    edges: List[GraphEdge] = Field(default_factory=list)
+    stats: Optional[GraphStats] = None
+
+
+class ReferenceImageItem(BaseModel):
+    """形态参考图"""
+    title: str = ""
+    thumb_url: str
+    page_url: str = ""
+
+
+class ImageSearchResponse(BaseModel):
+    """药材形态参考图检索响应"""
+    query: str
+    drug_name: str = Field("", description="识别到的药典药名；识别不到则为空")
+    images: List[ReferenceImageItem] = Field(default_factory=list)
+    disclaimer: str = ""
+
+
 # ============================================================
 # 会话管理接口
 # ============================================================
+
+class UserFactItem(BaseModel):
+    """长期记忆中的一条用户事实"""
+    id: int
+    fact_type: str
+    type_label: str
+    content: str
+    protected: bool = False
+    updated_at: str = ""
+
+
+class UserFactListResponse(BaseModel):
+    total: int
+    facts: List[UserFactItem] = Field(default_factory=list)
+
 
 class SessionCreateResponse(BaseModel):
     """创建会话响应"""

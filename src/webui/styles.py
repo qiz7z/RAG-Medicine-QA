@@ -95,9 +95,10 @@ _RAW_CSS = """
     letter-spacing: 0.006em;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    text-rendering: optimizeLegibility;
-    font-feature-settings: 'kern' 1, 'liga' 1;
-    font-optical-sizing: auto;
+    /* optimizeLegibility 会强制精细字距，中文宋体滚动时反复整形，容易发黏 */
+    text-rendering: auto;
+    font-feature-settings: normal;
+    font-optical-sizing: none;
 }
 
 .stApp,
@@ -305,12 +306,6 @@ section[data-testid="stSidebar"] hr {
     border-radius: 50%;
     background-color: $primary$;
     flex-shrink: 0;
-    animation: statusPulse 2s ease-in-out infinite;
-}
-
-@keyframes statusPulse {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(45, 106, 79, 0.35); }
-    50% { box-shadow: 0 0 0 5px rgba(45, 106, 79, 0); }
 }
 
 .status-rows {
@@ -380,14 +375,8 @@ section[data-testid="stSidebar"] hr {
     gap: 0 !important;
 }
 
-/* 对话进行中立即隐藏首页容器：
-   流式生成期间脚本未结束，旧帧的 hero / 示例问题会以 stale 状态残留，
-   这里按 DOM 内容判断，不依赖后续脚本注入的样式 */
-.stApp:has(.msg-row-user) .st-key-home,
-.stApp:has(.st-key-amsg_live) .st-key-home,
-.stApp:has(.st-key-amsg_h_0) .st-key-home {
-    display: none !important;
-}
+/* 对话进行中隐藏首页：不用 .stApp:has(...)（根节点 :has 滚动时会全树重算）。
+   对话页脚本会注入 [class*="st-key-home"]{display:none} 兜底流式残留帧。 */
 
 /* 首页内联输入框：夹在 hero 与示例问题之间 */
 .st-key-home [data-testid="stChatInput"] {
@@ -596,8 +585,7 @@ section[data-testid="stSidebar"] hr {
     border: 1px solid $border$;
     border-radius: 4px 16px 16px 16px;
     gap: 0.45rem !important;
-    box-shadow: 0 1px 2px rgba(30, 41, 59, 0.04),
-                0 10px 26px -20px rgba(30, 41, 59, 0.4);
+    box-shadow: 0 1px 2px rgba(30, 41, 59, 0.06);
     animation: fadeInUp 0.25s ease-out;
 }
 
@@ -749,6 +737,48 @@ section[data-testid="stSidebar"] hr {
     font-size: 0.75rem;
     color: $text_muted$;
     line-height: 1.6;
+}
+
+.ref-images {
+    margin-top: 0.75rem;
+    padding-top: 0.65rem;
+    border-top: 1px dashed $border$;
+}
+
+.ref-images-label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: $primary_dark$;
+    margin-bottom: 0.45rem;
+}
+
+.ref-images-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+}
+
+.ref-image {
+    display: block;
+    overflow: hidden;
+    border-radius: 10px;
+    border: 1px solid $border$;
+    background: $surface_alt$;
+    aspect-ratio: 1;
+}
+
+.ref-image img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.ref-images-note {
+    margin-top: 0.4rem;
+    font-size: 0.72rem;
+    color: $text_muted$;
+    line-height: 1.5;
 }
 
 @media (max-width: 768px) {
@@ -1271,11 +1301,29 @@ code {
     font-size: 0.875em;
 }
 
-/* ===== 滚动条 ===== */
-::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-track { background: $surface_alt$; }
-::-webkit-scrollbar-thumb { background: $border$; border-radius: 4px; }
-::-webkit-scrollbar-thumb:hover { background: $text_muted$; }
+/* ===== 滚动条（只装饰真正滚动的容器，避免全局自定义滚动条关掉 overlay）===== */
+.stMain::-webkit-scrollbar,
+[data-testid="stAppScrollToBottomContainer"]::-webkit-scrollbar,
+[data-testid="stSidebarContent"]::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+.stMain::-webkit-scrollbar-track,
+[data-testid="stAppScrollToBottomContainer"]::-webkit-scrollbar-track,
+[data-testid="stSidebarContent"]::-webkit-scrollbar-track {
+    background: $surface_alt$;
+}
+.stMain::-webkit-scrollbar-thumb,
+[data-testid="stAppScrollToBottomContainer"]::-webkit-scrollbar-thumb,
+[data-testid="stSidebarContent"]::-webkit-scrollbar-thumb {
+    background: $border$;
+    border-radius: 4px;
+}
+.stMain::-webkit-scrollbar-thumb:hover,
+[data-testid="stAppScrollToBottomContainer"]::-webkit-scrollbar-thumb:hover,
+[data-testid="stSidebarContent"]::-webkit-scrollbar-thumb:hover {
+    background: $text_muted$;
+}
 
 /* ===== 页脚 / 顶部工具栏（只隐藏右侧动作区，保留侧边栏展开按钮）===== */
 footer,
@@ -1331,20 +1379,31 @@ footer,
 }
 
 /* ===== 滚动稳定性 =====
-   流式输出时内容高度持续增长，浏览器的 scroll anchoring 会不断
-   修正滚动位置，表现为“滚不动 / 一直跳”。关掉锚定后视口位置稳定。 */
-html,
-body,
-[data-testid="stAppViewContainer"],
-[data-testid="stMain"],
-[data-testid="stMainBlockContainer"] {
+   当前 Streamlit 真正滚动的是 .stMain
+   （data-testid=stAppScrollToBottomContainer），不是 html/body。
+   旧选择器 [data-testid="stMain"] 已经对不上，所以之前的锚定/平滑设置没生效。 */
+.stMain,
+[data-testid="stAppScrollToBottomContainer"] {
+    overflow-x: hidden;
+    overflow-y: auto;
     overflow-anchor: none;
+    scroll-behavior: auto !important;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+    scroll-padding-bottom: 5.5rem;
 }
 
-[data-testid="stMain"] {
-    scroll-padding-bottom: 4rem;
-    scroll-behavior: auto;
-    overscroll-behavior: contain;
+[data-testid="stSidebarContent"] {
+    overflow-anchor: none;
+    scroll-behavior: auto !important;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+}
+
+/* 卡片隔离绘制，滚动时少牵连整页重绘 */
+.msg-row-user,
+[class*="st-key-amsg_"] {
+    contain: content;
 }
 
 /* 消息出现动画在 rerun 时会重播，滚动中造成位移跳动，聊天区关闭 */

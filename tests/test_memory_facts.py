@@ -47,9 +47,23 @@ def test_fact_signal_words():
     assert has_fact_signal("我正在吃华法林")
     assert has_fact_signal("是给6岁孩子问的")
     assert has_fact_signal("记住我对它过敏")
+    assert has_fact_signal("吃了会起疹子")
     assert not has_fact_signal("人参的性味归经是什么")
     assert not has_fact_signal("它能补血吗")
     assert not has_fact_signal("")
+
+
+def test_build_history_user_only_skips_assistant():
+    from memory.facts import build_history_text
+    text = build_history_text(
+        [
+            {"role": "user", "content": "我对人参过敏"},
+            {"role": "assistant", "content": "孕妇慎用黄芪"},
+        ],
+        user_only=True,
+    )
+    assert "对人参过敏" in text
+    assert "孕妇" not in text
 
 
 # ----------------------------------------------------------
@@ -126,6 +140,15 @@ def test_fact_delete_bypasses_protect():
     assert store.count_facts("u1") == 0, "显式删除（用户纠错）不受保护位拦截"
 
 
+def test_delete_fact_by_id_scoped_to_user():
+    store = MemoryStore(_tmp("f4"))
+    fid = store.upsert_fact("u1", "allergy", "对人参过敏")
+    store.upsert_fact("u2", "allergy", "对黄芪过敏")
+    assert store.delete_fact_by_id("u2", fid) == 0, "不能删别人的事实"
+    assert store.delete_fact_by_id("u1", fid) == 1
+    assert store.count_facts("u1") == 0
+
+
 # ----------------------------------------------------------
 # DialogueManager 集成
 # ----------------------------------------------------------
@@ -140,6 +163,14 @@ def _dm(tmp_path, user_id="u1", name="s1", reply=FACTS_JSON):
     dm.llm_client = _FakeLLM(reply)
     dm._mem_executor = _SyncExec()
     return dm
+
+
+def test_pending_user_text_injected_before_extract(tmp_path):
+    dm = _dm(tmp_path)
+    live = dm.get_facts_text(pending_user_text="我对人参过敏，还能喝参茶吗")
+    assert "本轮用户自述" in live
+    assert "对人参过敏" in live
+    assert dm.get_facts_text() == "", "未落库前档案仍为空"
 
 
 def test_facts_not_extracted_without_signal(tmp_path):

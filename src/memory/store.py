@@ -302,6 +302,22 @@ class MemoryStore:
             logger.warning(f"写入用户事实失败（不影响对话）: {e}")
             return None
 
+    def delete_fact_by_id(self, user_id: str, fact_id: int) -> int:
+        """按 id 删除一条事实（须属于该 user_id，防止跨用户删除）"""
+        if not user_id or not fact_id:
+            return 0
+        try:
+            with self._lock:
+                cur = self.conn.execute(
+                    'DELETE FROM user_facts WHERE user_id = ? AND id = ?',
+                    (user_id, int(fact_id)),
+                )
+                self.conn.commit()
+                return cur.rowcount
+        except Exception as e:
+            logger.warning(f"按 id 删除用户事实失败: {e}")
+            return 0
+
     def delete_fact(self, user_id: str, content: str) -> int:
         """显式删除一条事实（用户否认/纠错时用，保护位也拦不住显式删除）"""
         if not user_id or not content:

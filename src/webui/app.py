@@ -18,6 +18,8 @@
 """
 import sys
 import os
+import math
+import html
 import time
 import uuid
 from pathlib import Path
@@ -46,6 +48,7 @@ from webui.components import (
     render_feature_card,
     render_user_message,
     render_assistant_meta,
+    render_reference_images,
 )
 
 # ============================================================
@@ -227,6 +230,25 @@ def _delete_conversation(conv: dict):
             _new_conversation()
 
 
+def _fetch_reference_images(query: str, sources=None):
+    """根据问句/来源药名取 3 张形态参考图；失败则静默跳过。"""
+    q = ""
+    if sources:
+        q = (sources[0] or {}).get("drug_name") or ""
+    q = q or (query or "")
+    if not q:
+        return [], "", ""
+    try:
+        data = api.reference_images(q, limit=3)
+        return (
+            data.get("images") or [],
+            data.get("drug_name") or "",
+            data.get("disclaimer") or "",
+        )
+    except Exception:
+        return [], "", ""
+
+
 def _mark_started(*_args):
     """chat_input 提交回调：在脚本重跑前标记进入对话，欢迎区当帧即消失"""
     st.session_state.started = True
@@ -336,6 +358,27 @@ with st.sidebar:
         else:
             st.caption("新会话：提问后自动创建后端会话")
 
+        st.markdown("---")
+        st.markdown("#### 用药档案")
+        st.caption("对话里提到的过敏、在服药等会记在这里，回答时会参考。可删除。")
+        try:
+            fact_data = api.list_facts()
+            facts = fact_data.get("facts") or []
+        except Exception:
+            facts = []
+        if not facts:
+            st.caption("暂无记录")
+        for fact in facts:
+            fc1, fc2 = st.columns([5, 1], gap="small")
+            tag = fact.get("type_label") or "其他"
+            fc1.markdown(f"**{tag}**　{fact.get('content', '')}")
+            if fc2.button("", icon=":material/delete:", key=f"fact_{fact['id']}", help="从档案中删除"):
+                try:
+                    api.delete_fact(fact["id"])
+                except Exception:
+                    pass
+                st.rerun()
+
 
 # ============================================================
 # 页面 1：智能问答
@@ -406,6 +449,12 @@ def render_chat_page():
                         max_score = max((s.get("score", 0) for s in msg["sources"]), default=0)
                         for j, src in enumerate(msg["sources"], 1):
                             render_source_card(src, j, max_score)
+
+                render_reference_images(
+                    msg.get("images"),
+                    drug_name=msg.get("image_drug") or "",
+                    disclaimer=msg.get("image_disclaimer") or "",
+                )
 
                 render_assistant_meta(
                     latency_ms=msg.get("latency_ms", 0),
@@ -539,6 +588,13 @@ def render_chat_page():
                         for j, src in enumerate(sources, 1):
                             render_source_card(src, j, max_score)
 
+                images, image_drug, image_disclaimer = _fetch_reference_images(
+                    resolved_query or user_input, sources
+                )
+                render_reference_images(
+                    images, drug_name=image_drug, disclaimer=image_disclaimer
+                )
+
                 # 元信息（耗时 / 轮次 / 指代消解 / 安全提示）
                 render_assistant_meta(
                     latency_ms=latency_ms,
@@ -558,6 +614,9 @@ def render_chat_page():
                     "resolved_query": resolved_query,
                     "original_query": user_input,
                     "consistency_issues": consistency_issues,
+                    "images": images,
+                    "image_drug": image_drug,
+                    "image_disclaimer": image_disclaimer,
                 })
                 answered = True
 
@@ -594,6 +653,13 @@ def render_chat_page():
                             for j, src in enumerate(sources, 1):
                                 render_source_card(src, j, max_score)
 
+                    images, image_drug, image_disclaimer = _fetch_reference_images(
+                        result.get("resolved_query") or user_input, sources
+                    )
+                    render_reference_images(
+                        images, drug_name=image_drug, disclaimer=image_disclaimer
+                    )
+
                     render_assistant_meta(
                         latency_ms=latency_ms,
                         dialogue_turn=result.get("dialogue_turn", 1),
@@ -611,6 +677,9 @@ def render_chat_page():
                         "resolved_query": result.get("resolved_query", user_input),
                         "original_query": user_input,
                         "consistency_issues": consistency_issues,
+                        "images": images,
+                        "image_drug": image_drug,
+                        "image_disclaimer": image_disclaimer,
                     })
                     answered = True
 
@@ -715,13 +784,217 @@ def render_search_page():
 # 页面 3：药品浏览
 # ============================================================
 
+def _graph_label_lines(text: str, width: int = 4, max_lines: int = 2) -> list:
+    """圈内排字：每行约 4 个汉字，最多两行。"""
+    t = (text or "").strip()
+    if not t:
+        return [""]
+    if len(t) <= width:
+        return [t]
+    lines = [t[i:i + width] for i in range(0, min(len(t), width * max_lines), width)]
+    if len(t) > width * max_lines:
+        lines[-1] = lines[-1][:-1] + "…"
+    return lines
+
+
+def _svg_circle_label(x: float, y: float, lines: list, fill: str, size: int) -> str:
+    n = max(len(lines), 1)
+    line_h = size + 2
+    start = y - (n - 1) * line_h / 2 + size / 3
+    parts = []
+    for i, line in enumerate(lines):
+        parts.append(
+            f'<text x="{x:.1f}" y="{start + i * line_h:.1f}" text-anchor="middle" '
+            f'font-size="{size}" fill="{fill}" pointer-events="none">'
+            f'{html.escape(line)}</text>'
+        )
+    return "".join(parts)
+
+
+def _render_drug_graph_svg(graph: dict) -> str:
+    """中心 + 周围节点；药名/病证写在圆内。周围节点可点击切换中心。"""
+    nodes = graph.get("nodes") or []
+    center = graph.get("center") or {}
+    others = [n for n in nodes if n.get("relation") != "center"]
+    w, h, cx, cy, radius = 760, 520, 380, 260, 200
+    color = {
+        "disease": "#b45309",
+        "drug": "#2d6a4f",
+        "flavor": "#a16207",
+        "meridian": "#1d4ed8",
+        "effect": "#7c3aed",
+        "other": "#64748b",
+        "graph": "#1b4332",
+    }
+    parts = [
+        f'<svg viewBox="0 0 {w} {h}" width="100%" '
+        f'style="background:#FAF8F1;border:1px solid #E0DDD5;border-radius:16px;">'
+    ]
+    pos = {f"{center.get('kind')}:{center.get('name')}": (cx, cy)}
+    n = max(len(others), 1)
+    sat_r = 28 if len(others) > 16 else 38
+    for i, node in enumerate(others):
+        ang = 2 * math.pi * i / n - math.pi / 2
+        x = cx + radius * math.cos(ang)
+        y = cy + radius * math.sin(ang)
+        pos[node["id"]] = (x, y)
+    rel_cn = {
+        "treats": "主治",
+        "treated_by": "可由",
+        "ingredient": "组成",
+        "in_formula": "入方",
+        "入方": "入方",
+        "contraindication": "配伍禁忌",
+        "flavor": "性味",
+        "meridian": "归经",
+        "effect": "功效",
+        "attention": "注意",
+        "process": "炮制",
+        "source": "来源",
+        "usage": "用法",
+        "主治": "主治",
+        "组成": "组成",
+        "功效": "功效",
+        "性味": "性味",
+        "归经": "归经",
+    }
+    drawn = set()
+    label_items = []
+    for edge in graph.get("edges") or []:
+        a, b = pos.get(edge.get("source")), pos.get(edge.get("target"))
+        if not a or not b:
+            continue
+        key = tuple(sorted((edge.get("source"), edge.get("target"))))
+        if key in drawn:
+            continue
+        drawn.add(key)
+        parts.append(
+            f'<line x1="{a[0]:.1f}" y1="{a[1]:.1f}" x2="{b[0]:.1f}" y2="{b[1]:.1f}" '
+            f'stroke="#B7D4C2" stroke-width="1.8"/>'
+        )
+        name = (edge.get("label") or rel_cn.get(edge.get("relation"), "") or edge.get("relation") or "").strip()
+        if name:
+            t = 0.55
+            lx = a[0] + (b[0] - a[0]) * t
+            ly = a[1] + (b[1] - a[1]) * t
+            label_items.append((lx, ly, name))
+    if not (graph.get("edges") or []):
+        for node in others:
+            x, y = pos[node["id"]]
+            parts.append(
+                f'<line x1="{cx}" y1="{cy}" x2="{x:.1f}" y2="{y:.1f}" '
+                f'stroke="#B7D4C2" stroke-width="2"/>'
+            )
+            name = rel_cn.get(node.get("relation"), node.get("hint") or "")
+            if name:
+                label_items.append((cx + (x - cx) * 0.55, cy + (y - cy) * 0.55, name))
+    for lx, ly, name in label_items:
+        safe = html.escape(name)
+        parts.append(
+            f'<text x="{lx:.1f}" y="{ly:.1f}" text-anchor="middle" dominant-baseline="middle" '
+            f'font-size="11" fill="#2D6A4F" stroke="#FAF8F1" stroke-width="4" '
+            f'paint-order="stroke">{safe}</text>'
+        )
+    for node in others:
+        x, y = pos[node["id"]]
+        stroke = color.get(node.get("kind"), "#2d6a4f")
+        label = node.get("label") or ""
+        parts.append(
+            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{sat_r}" fill="#fff" '
+            f'stroke="{stroke}" stroke-width="2.5"/>'
+        )
+        parts.append(_svg_circle_label(
+            x, y, _graph_label_lines(label, 4, 2), "#1B4332", 10
+        ))
+    hub_fill = {
+        "disease": "#B45309",
+        "graph": "#1B4332",
+    }.get(center.get("kind"), "#2D6A4F")
+    hub_name = center.get("name") or ""
+    parts.append(f'<circle cx="{cx}" cy="{cy}" r="52" fill="{hub_fill}"/>')
+    parts.append(_svg_circle_label(
+        cx, cy, _graph_label_lines(hub_name, 4, 2), "#fff", 13
+    ))
+    parts.append("</svg>")
+    return "".join(parts)
+
+
 def render_drugs_page():
     """渲染药品浏览页面"""
     render_header(
         "药品浏览",
-        "浏览《中国药典》2020年版一部收录的全部药材和饮片",
+        "浏览药典药品；知识图谱默认展示全库枢纽，也可按药名或病证展开",
         eyebrow="PHARMACOPOEIA · 2020",
     )
+
+    if "pending_graph" in st.session_state:
+        st.session_state.graph_query = st.session_state.pop("pending_graph")
+
+    st.markdown("#### 知识图谱")
+    graph_q = st.text_input(
+        "输入药品或病证（留空看全库总览）",
+        placeholder="例如：人参、感冒、咽喉肿痛",
+        key="graph_query",
+    )
+    try:
+        graph = api.drug_graph(graph_q.strip())
+        center = graph.get("center") or {}
+        stats = graph.get("stats") or {}
+        st.markdown(
+            _render_drug_graph_svg(graph),
+            unsafe_allow_html=True,
+        )
+        st.caption(
+            f"{center.get('pinyin') or ''} {center.get('latin') or ''} · "
+            f"{center.get('category') or ''}。连线上为关系名；绿药 / 橙病证 / 紫功效 / 蓝归经 / 黄性味。"
+            "点下方节点名称可切换中心。"
+        )
+        if stats:
+            c1, c2, c3, c4 = st.columns(4)
+            c1.metric("实体", stats.get("nodes", 0))
+            c2.metric("关系", stats.get("edges", 0))
+            c3.metric("药品", stats.get("drugs", 0))
+            c4.metric("病证", stats.get("diseases", 0))
+        if center.get("overview"):
+            st.info(center["overview"])
+        neighbors = [
+            n for n in (graph.get("nodes") or []) if n.get("relation") != "center"
+        ]
+        choices = []
+        if center.get("kind") != "graph":
+            choices.append("全库总览")
+        choices.extend(n["label"] for n in neighbors)
+        if choices:
+            if hasattr(st, "pills"):
+                picked = st.pills("点击节点", choices, key=f"graph_pills_{center.get('name')}")
+                if picked == "全库总览":
+                    st.session_state.pending_graph = ""
+                    st.rerun()
+                elif picked:
+                    st.session_state.pending_graph = picked
+                    st.rerun()
+            else:
+                cols = st.columns(min(4, len(choices)))
+                for i, name in enumerate(choices):
+                    with cols[i % len(cols)]:
+                        if st.button(name, key=f"g_{center.get('name')}_{name}"):
+                            st.session_state.pending_graph = (
+                                "" if name == "全库总览" else name
+                            )
+                            st.rerun()
+        sections = center.get("sections") or []
+        if sections:
+            title = {
+                "graph": "关系类型",
+                "disease": "相连药品",
+            }.get(center.get("kind"), "相连关系")
+            with st.expander(title, expanded=center.get("kind") == "graph"):
+                for sec in sections:
+                    st.markdown(f"**{sec.get('name')}**  \n{sec.get('preview') or ''}")
+    except Exception as e:
+        st.warning(f"未找到图谱：{e}")
+
+    st.markdown("---")
 
     # 搜索框
     col1, col2 = st.columns([3, 1])

@@ -1,0 +1,17 @@
+<view class="screen">
+  <view class="hero">
+    <image class="logo" src="/assets/logo.png" mode="aspectFit" />
+    <view class="title">中国药典问答</view>
+    <view class="sub">基于《中国药典》2020 年版一部</view>
+  </view>
+
+  <view class="card">
+    <view class="card-title">游客进入</view>
+    <view class="card-body">
+      不使用微信账号。本机生成一个临时身份，用来隔离会话和用药档案。清缓存或点「退出游客」后即为新游客。
+    </view>
+    <button class="btn-primary enter" bindtap="enterGuest">游客进入</button>
+  </view>
+
+  <view class="foot">仅供药典查询参考，不能替代执业医师诊疗意见。</view>
+</view>

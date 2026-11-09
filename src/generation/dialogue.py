@@ -25,6 +25,7 @@ from config import (
     ENABLE_MEMORY_PERSIST, MEMORY_RESTORE_TURNS,
     ENABLE_MEMORY_SUMMARY, MEMORY_SUMMARY_MIN_TURNS, MEMORY_SUMMARY_INTERVAL,
     ENABLE_MEMORY_FACTS, MEMORY_FACTS_MAX,
+    SECTION_MARKERS,
 )
 
 logger = logging.getLogger(__name__)
@@ -83,10 +84,17 @@ class DialogueManager:
         self.user_id = user_id or 'default'
         self.history: List[DialogueTurn] = []
 
-        # 短期记忆的状态槽：当前焦点药品。
-        # 「它」的指向由这个变量决定，而不是每轮让 LLM 从历史文本里重新推断。
+        # 短期工作状态：这场对话「正在聊什么」，不是聊天记录备份。
+        # current_drug     最近明确在问的那一味（「它 / 这个药」）
+        # candidate_drugs  最近提到的 2～3 味，按出现顺序（「前者 / 后者 / 它们」）
+        # current_section  最近问的药典章节（「那用量呢」）
+        # open_questions   本场没答上的问题（检索空 / 药典未收录），避免下一轮空转
         self.current_drug: Optional[str] = None
+        self.candidate_drugs: List[str] = []
+        self.current_section: Optional[str] = None
+        self.open_questions: List[str] = []
         self.drug_names: List[str] = sorted(drug_names, key=len, reverse=True) if drug_names else []
+        self._section_aliases = self._build_section_aliases()
 
         # 三槽摘要：focus / asked_sections / open_questions
         self.summary: Optional[Dict] = None
@@ -108,6 +116,7 @@ class DialogueManager:
             self.store.touch_session(self.session_id)
             self._restore()
             self.summary = self.store.load_summary(self.session_id)
+            self._rebuild_open_questions()
         # 恢复会话时同步累计轮数，避免节流从 0 重来
         self._total_turns = self.turn_count
 
@@ -126,10 +135,20 @@ class DialogueManager:
     # 长期事实（P2：过敏史 / 在服药物 / 特殊人群 / 基础病况，跨会话）
     # ----------------------------------------------------------
 
-    def get_facts_text(self) -> str:
-        """返回可注入 prompt 的事实文本；没有事实返回空串"""
-        from memory.facts import format_facts
-        return format_facts(self._facts)
+    def get_facts_text(self, pending_user_text: str = "") -> str:
+        """返回可注入 prompt 的事实文本；没有事实返回空串。
+
+        pending_user_text：本轮用户原话。命中事实信号时先拼进 prompt，
+        这样「我对人参过敏，还能喝参茶吗」当轮就能用上，不必等后台抽取。
+        """
+        from memory.facts import format_facts, has_fact_signal, MAX_FACTS_TEXT_CHARS
+        base = format_facts(self._facts)
+        pending = (pending_user_text or "").strip()
+        if pending and has_fact_signal(pending):
+            live = f"- 本轮用户自述（须优先遵守）：{pending[:80]}"
+            merged = f"{live}\n{base}" if base else live
+            return merged[:MAX_FACTS_TEXT_CHARS]
+        return base
 
     def schedule_facts(self):
         """一轮结束后按信号词触发后台事实抽取（与摘要同一节奏）。
@@ -215,19 +234,11 @@ class DialogueManager:
             for r in rows
             if r.get('content')
         ]
-        # 恢复焦点槽：取最近一条用户消息里的实体（药名或表外话题）。
-        # turn.query 是消解后的文本（"黄麻能补血吗"），比 content（"它能补血吗"）
-        # 更适合反推实体，两个都试。
-        for turn in reversed(self.history):
+        # 按时间顺序重放用户句，重建候选药 / 当前药 / 章节（不只记最后一味）
+        for turn in self.history:
             if turn.role == 'user':
-                matched = (
-                    self._match_drug(turn.query) or self._match_drug(turn.content)
-                    or self._extract_topic_entity(turn.query)
-                    or self._extract_topic_entity(turn.content)
-                )
-                if matched:
-                    self.current_drug = matched
-                    break
+                self._update_working_state(turn.query or turn.content)
+        self._rebuild_open_questions()
         if self.history:
             logger.info(f"已从库恢复会话 {self.session_id} 的 {len(self.history)} 条消息")
 
@@ -252,9 +263,16 @@ class DialogueManager:
     # ----------------------------------------------------------
 
     def get_summary_text(self) -> str:
-        """返回可直接注入 prompt 的摘要文本；无摘要时返回空串"""
+        """返回可直接注入 prompt 的摘要文本；无摘要时返回空串。
+
+        未决问题已进工作状态槽，摘要里不再重复写一遍。
+        """
         from memory.summarizer import format_summary
-        return format_summary(self.summary)
+        if not self.summary:
+            return ""
+        stripped = dict(self.summary)
+        stripped["open_questions"] = []
+        return format_summary(stripped)
 
     def schedule_summary(self):
         """按轮次间隔触发后台摘要。
@@ -288,6 +306,7 @@ class DialogueManager:
             if not summary:
                 return
             self.summary = summary
+            self._merge_summary_open_questions(summary)
             if self.store and session_id:
                 self.store.save_summary(session_id, summary)
             logger.info(f"会话 {session_id} 摘要已更新: {summary.get('focus', '')}")
@@ -308,14 +327,8 @@ class DialogueManager:
         self._trim_history()
         # content 是消解后的查询，原始问题一并落库供回溯
         self._persist_turn('user', content, original_query or content)
-        # 更新焦点槽：优先取用户原话里的实体（药典药名，其次表外话题实体）
-        matched = (
-            self._match_drug(original_query or "") or self._match_drug(content)
-            or self._extract_topic_entity(original_query or "")
-            or self._extract_topic_entity(content)
-        )
-        if matched:
-            self.current_drug = matched
+        self._update_working_state(original_query or content)
+        self._update_working_state(content)
 
     def add_assistant_message(self, content: str):
         """添加助手消息到对话历史"""
@@ -334,6 +347,10 @@ class DialogueManager:
     def clear(self):
         """清空对话历史（同时清除持久化轮次）"""
         self.history.clear()
+        self.current_drug = None
+        self.candidate_drugs = []
+        self.current_section = None
+        self.open_questions = []
         if self.store and self.session_id:
             try:
                 self.store.clear_turns(self.session_id)
@@ -349,6 +366,80 @@ class DialogueManager:
     # ----------------------------------------------------------
     # 获取对话历史（OpenAI 格式）
     # ----------------------------------------------------------
+
+    def get_recent_user_queries(self, limit: int = 2) -> List[str]:
+        """最近若干句用户原话（不含助手长回答），供生成 prompt 用。"""
+        texts = [
+            (turn.query or turn.content).strip()
+            for turn in self.history
+            if turn.role == "user" and (turn.query or turn.content).strip()
+        ]
+        return texts[-limit:]
+
+    def get_working_state_text(self) -> str:
+        """压缩后的短期工作状态，替代把 5 轮全文塞进 prompt。"""
+        parts = []
+        if self.current_drug:
+            parts.append(f"当前关注：{self.current_drug}")
+        if self.candidate_drugs:
+            parts.append("最近提到：" + "、".join(self.candidate_drugs))
+        if self.current_section:
+            parts.append(f"当前章节：{self.current_section}")
+        if self.open_questions:
+            parts.append("未决：" + "；".join(self.open_questions[:2]))
+        return "\n".join(parts)
+
+    def update_open_questions(self, query: str, answered: bool):
+        """检索有结果且回答未声明未收录 → 勾掉相关未决；否则记一条。"""
+        q = (query or "").strip()
+        if not q:
+            return
+        if answered:
+            self.open_questions = [
+                o for o in self.open_questions if not self._covers_open(q, o)
+            ]
+            return
+        if any(self._covers_open(q, o) for o in self.open_questions):
+            return
+        self.open_questions.append(q[:50])
+        self.open_questions = self.open_questions[-2:]
+
+    @staticmethod
+    def _covers_open(query: str, open_q: str) -> bool:
+        if not query or not open_q:
+            return False
+        return query == open_q or query in open_q or open_q in query
+
+    @staticmethod
+    def is_unanswered_answer(text: str) -> bool:
+        return "药典中未收录" in (text or "")
+
+    def _rebuild_open_questions(self):
+        """从已恢复的历史（及摘要）重建未决槽。"""
+        opens: List[str] = []
+        last_q = ""
+        for turn in self.history:
+            if turn.role == "user":
+                last_q = (turn.query or turn.content or "").strip()
+                continue
+            if turn.role != "assistant" or not last_q:
+                continue
+            if self.is_unanswered_answer(turn.content):
+                if last_q not in opens:
+                    opens.append(last_q[:50])
+            else:
+                opens = [o for o in opens if not self._covers_open(last_q, o)]
+        self.open_questions = opens[-2:]
+        self._merge_summary_open_questions(self.summary)
+
+    def _merge_summary_open_questions(self, summary: Optional[Dict]):
+        if not summary:
+            return
+        for item in summary.get("open_questions") or []:
+            q = (item or "").strip()
+            if q and not any(self._covers_open(q, o) for o in self.open_questions):
+                self.open_questions.append(q[:50])
+        self.open_questions = self.open_questions[-2:]
 
     def get_history_messages(self) -> List[Dict]:
         """
@@ -380,76 +471,60 @@ class DialogueManager:
     # ----------------------------------------------------------
 
     def resolve_query(self, current_query: str) -> str:
-        """
-        对当前查询执行指代消解。
+        """把问句收成可检索的明确问题：填工作状态，规则消解指代/续问。"""
+        self._update_working_state(current_query)
 
-        优先走「焦点槽」（`current_drug`）——这是短期记忆的状态，
-        指代对象由它决定，不依赖模型每轮重新推断；
-        只有焦点为空时才回退 LLM（并在 prompt 里带上会话摘要）。
-
-        Args:
-            current_query: 用户当前查询
-
-        Returns:
-            消解后的查询（指代词替换为具体药品名）
-        """
-        # 1. 当前问题自带实体 → 它就是新的焦点，无需消解
-        #    包括药典药名，以及药典外的话题实体（如「黄麻」——药典只有「麻黄」）
-        matched = self._match_drug(current_query) or self._extract_topic_entity(current_query)
-        if matched:
-            self.current_drug = matched
+        explicit = self._match_all_drugs(current_query) or (
+            [self._extract_topic_entity(current_query)]
+            if self._extract_topic_entity(current_query) else []
+        )
+        if explicit and not self._has_coreference(current_query):
             return current_query
 
-        # 2. 不含指代词 → 原样返回
-        if not self._has_coreference(current_query):
-            return current_query
+        resolved = current_query
+        if self._has_coreference(current_query):
+            filled = self._fill_coreference(current_query)
+            if filled != current_query:
+                logger.info(f"指代消解(工作状态): '{current_query}' -> '{filled}'")
+                resolved = filled
+            elif not self.current_drug:
+                resolved = self._llm_resolve(current_query)
+        elif self.current_drug and self._is_bare_section_followup(current_query):
+            section = self._match_section(current_query) or self.current_section
+            if section:
+                resolved = f"{self.current_drug}的{section}"
+                logger.info(f"续问补全: '{current_query}' -> '{resolved}'")
 
-        # 3. 焦点槽里有药 → 直接替换，不调模型
-        if self.current_drug:
-            resolved = self._replace_coreference(current_query, self.current_drug)
-            if resolved != current_query:
-                logger.info(f"指代消解(焦点槽): '{current_query}' -> '{resolved}'")
-                return resolved
+        return resolved
 
-        # 4. 焦点为空：有历史时交给 LLM，结合摘要兜底
+    def _llm_resolve(self, current_query: str) -> str:
+        """焦点全空时才回退模型。"""
         if not self.history or not self.llm_client:
             return current_query
-
         try:
             from generation.prompts import build_coreference_prompt
 
-            history_messages = self.get_history_messages()
-            # 摘要一并喂给消解：对话超过 5 轮后，"人参"这类实体已滚出历史窗口，
-            # 只靠最近几轮会把"它"还原成后来提到的别的药。
             messages = build_coreference_prompt(
-                current_query, history_messages, self.get_summary_text()
+                current_query,
+                self.get_history_messages(),
+                self.get_summary_text() or self.get_working_state_text(),
             )
-
             resolved = self.llm_client.chat(
-                messages,
-                temperature=0.0,   # 指代消解需要确定性输出
-                # 预算需容纳推理类模型的思考内容；对非推理模型无影响
-                max_tokens=1024,
-            )
-
-            resolved = resolved.strip()
-
-            # 简单校验：消解结果不应为空，且长度不应超过原查询的3倍
+                messages, temperature=0.0, max_tokens=1024,
+            ).strip()
             if resolved and len(resolved) < len(current_query) * 3:
-                logger.info(f"指代消解: '{current_query}' -> '{resolved}'")
+                logger.info(f"指代消解(LLM兜底): '{current_query}' -> '{resolved}'")
                 return resolved
-            else:
-                logger.warning("指代消解结果异常，使用原始查询")
-                return current_query
-
         except Exception as e:
             logger.warning(f"指代消解失败: {e}，使用原始查询")
-            return current_query
+        return current_query
 
     # 指代词表：长的排在前面，替换时避免「它」先把「它们」截断
     COREFERENCE_WORDS = (
         "前面提到的", "刚才说的", "这种药材", "这个药", "这种药",
-        "该药材", "该药", "它们", "上述", "它",
+        "该药材", "这两种", "这两个", "两者", "它们",
+        "前面那个", "后面那个", "前者", "后者",
+        "该药", "上述", "它",
     )
 
     def _has_coreference(self, query: str) -> bool:
@@ -468,13 +543,111 @@ class DialogueManager:
 
     def _match_drug(self, text: str) -> Optional[str]:
         """从文本里找出药典药名（按长度降序匹配，优先长名，如「人参叶」优于「人参」）"""
+        names = self._match_all_drugs(text)
+        return names[-1] if names else None
+
+    def _match_all_drugs(self, text: str) -> List[str]:
+        """按出现顺序找出问句里所有药典药名；长名优先，避免「人参叶」再拆出「人参」。"""
         if not text or not self.drug_names:
+            return []
+        plain = text.replace(" ", "")
+        spans = []
+        for name in self.drug_names:
+            if not name:
+                continue
+            start = 0
+            while True:
+                i = plain.find(name, start)
+                if i < 0:
+                    break
+                overlap = any(i < end and i + len(name) > beg for beg, end, _ in spans)
+                if not overlap:
+                    spans.append((i, i + len(name), name))
+                start = i + 1
+        spans.sort(key=lambda x: x[0])
+        return [name for _, _, name in spans]
+
+    def _build_section_aliases(self) -> List[tuple]:
+        mapping = {marker: marker for marker in SECTION_MARKERS}
+        mapping.update({
+            "性味": "性味与归经", "归经": "性味与归经", "性味归经": "性味与归经",
+            "功效": "功能与主治", "主治": "功能与主治", "功能主治": "功能与主治",
+            "作用": "功能与主治", "疗效": "功能与主治",
+            "用法": "用法与用量", "用量": "用法与用量", "用法用量": "用法与用量",
+            "服用方法": "用法与用量",
+            "测定": "含量测定", "含量": "含量测定",
+            "保存": "贮藏", "储藏": "贮藏", "存放": "贮藏",
+            "外观": "性状", "形状": "性状", "禁忌": "注意",
+        })
+        return sorted(mapping.items(), key=lambda kv: len(kv[0]), reverse=True)
+
+    def _match_section(self, text: str) -> Optional[str]:
+        if not text:
             return None
         plain = text.replace(" ", "")
-        for name in self.drug_names:
-            if name and name in plain:
-                return name
+        for alias, standard in self._section_aliases:
+            if alias in plain:
+                return standard
         return None
+
+    def _update_working_state(self, text: str) -> None:
+        """用一句话刷新候选药 / 当前药 / 章节。无新实体时不改药名槽。"""
+        if not text:
+            return
+        names = self._match_all_drugs(text)
+        if not names:
+            topic = self._extract_topic_entity(text)
+            if topic:
+                names = [topic]
+        for name in names:
+            if name in self.candidate_drugs:
+                self.candidate_drugs.remove(name)
+            self.candidate_drugs.append(name)
+        if len(self.candidate_drugs) > 3:
+            self.candidate_drugs = self.candidate_drugs[-3:]
+        if names:
+            self.current_drug = names[-1]
+        section = self._match_section(text)
+        if section:
+            self.current_section = section
+
+    def _fill_coreference(self, query: str) -> str:
+        """按工作状态把指代词换成药名；它们/前者/后者走候选列表。"""
+        current = self.current_drug or ""
+        former = self.candidate_drugs[0] if self.candidate_drugs else current
+        latter = self.candidate_drugs[-1] if self.candidate_drugs else current
+        pair = "和".join(self.candidate_drugs) if len(self.candidate_drugs) >= 2 else current
+        replacements = (
+            ("前面提到的", current), ("刚才说的", current),
+            ("这种药材", current), ("这个药", current), ("这种药", current),
+            ("该药材", current),
+            ("这两种", pair), ("这两个", pair), ("两者", pair), ("它们", pair),
+            ("前面那个", former), ("前者", former),
+            ("后面那个", latter), ("后者", latter),
+            ("该药", current), ("上述", current), ("它", current),
+        )
+        for word, target in replacements:
+            if target and word in query:
+                return query.replace(word, target, 1)
+        return query
+
+    def _is_bare_section_followup(self, query: str) -> bool:
+        """「那用量呢」这类：去掉续问外壳后只剩章节名。"""
+        if self._match_drug(query) or self._extract_topic_entity(query):
+            return False
+        q = query.strip().strip("？?").strip()
+        for prefix in ("那么", "那", "还有"):
+            if q.startswith(prefix):
+                q = q[len(prefix):]
+                break
+        q = q.replace("它的", "").replace("这个药的", "").replace("的", "")
+        for suffix in ("怎么样", "如何", "呢", "吗"):
+            if q.endswith(suffix):
+                q = q[: -len(suffix)]
+        q = q.strip()
+        if not q:
+            return False
+        return any(q == alias for alias, _ in self._section_aliases)
 
     # 话题实体抽取的排除词：延续问句的主语不是实体，不许抢焦点。
     # 属性/章节词（「味道怎么样」「禁忌呢」）、人群/条件词（「孕妇能吃吗」）、
@@ -565,7 +738,7 @@ class DialogueManager:
         return candidate or None
 
     def _replace_coreference(self, query: str, drug: str) -> str:
-        """把第一个指代词替换成具体药名（确定性，不调模型）"""
+        """兼容旧测试：把第一个指代词换成指定药名。"""
         for word in self.COREFERENCE_WORDS:
             if word in query:
                 return query.replace(word, drug, 1)

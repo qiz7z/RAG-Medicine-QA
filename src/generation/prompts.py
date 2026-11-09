@@ -81,34 +81,16 @@ def build_prompt(
     chat_history: Optional[List[Dict]] = None,
     memory_summary: str = "",
     user_facts: str = "",
+    working_state: str = "",
+    recent_user_turns: Optional[List[str]] = None,
 ) -> List[Dict]:
     """
     构建完整的 LLM 消息列表（OpenAI 格式）。
 
-    Args:
-        user_query: 用户当前查询
-        retrieval_results: 检索结果列表
-        chat_history: 多轮对话历史（可选）
-        memory_summary: 会话摘要（三槽：关注点 / 已问章节 / 未解决问题），
-                        用于超出最近 N 轮之后仍保留上下文
-        user_facts: 长期用户事实（过敏史 / 在服药物 / 特殊人群 / 基础病况），
-                    跨会话生效，用于回答带上个体化安全提醒
-
-    Returns:
-        OpenAI 格式的 messages 列表
+    短期记忆以工作状态 + 最近用户问句注入，不再把助手长回答逐条塞进 messages。
     """
-    # 1. 系统消息
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
 
-    # 2. 对话历史（如有）
-    if chat_history:
-        for turn in chat_history:
-            messages.append({
-                "role": turn.get("role", "user"),
-                "content": turn.get("content", ""),
-            })
-
-    # 3. 构建用户消息（用户事实 + 会话摘要 + 检索上下文 + 用户问题）
     context_text = build_context_section(retrieval_results)
 
     facts_block = f"""## 用户情况（长期事实，回答时须考虑禁忌与相互作用）
@@ -116,12 +98,32 @@ def build_prompt(
 
 """ if user_facts else ""
 
-    memory_block = f"""## 用户记忆（此前会话摘要）
+    working_block = f"""## 本场对话焦点（短期工作状态）
+{working_state}
+
+""" if working_state else ""
+
+    recent_text = ""
+    if recent_user_turns:
+        recent_text = "\n".join(f"- {q}" for q in recent_user_turns if q)
+    elif chat_history:
+        user_only = [
+            t.get("content", "") for t in chat_history
+            if t.get("role") == "user" and t.get("content")
+        ][-2:]
+        recent_text = "\n".join(f"- {q}" for q in user_only)
+
+    recent_block = f"""## 用户最近问过
+{recent_text}
+
+""" if recent_text else ""
+
+    memory_block = f"""## 更早的会话摘要
 {memory_summary}
 
 """ if memory_summary else ""
 
-    user_content = f"""{facts_block}{memory_block}## 药典参考资料
+    user_content = f"""{facts_block}{working_block}{recent_block}{memory_block}## 药典参考资料
 ---
 {context_text}
 ---

@@ -1,0 +1,100 @@
+<view class="page">
+  <view class="status" wx:if="{{health}}">
+    {{health.model}} · {{health.drug_count}} 种药品
+  </view>
+  <view class="status warn" wx:else>后端未连接，请先启动 API，并检查 utils/config.js</view>
+
+  <scroll-view
+    class="thread"
+    scroll-y
+    scroll-into-view="{{scrollTo}}"
+    scroll-with-animation
+  >
+    <view wx:if="{{!messages.length}}" class="empty">
+      <view class="empty-title">有什么可以帮您？</view>
+      <view class="empty-sub">基于《中国药典》2020 年版一部 · 回答标注出处</view>
+      <view class="examples">
+        <view
+          class="example"
+          wx:for="{{examples}}"
+          wx:key="*this"
+          bindtap="askExample"
+          data-q="{{item}}"
+        >{{item}}</view>
+      </view>
+    </view>
+
+    <block wx:for="{{messages}}" wx:key="id">
+      <view wx:if="{{item.role === 'user'}}" class="row user">
+        <view class="bubble user-bubble">{{item.content}}</view>
+      </view>
+      <view wx:else id="msg-{{item.id}}" class="row ai">
+        <view class="bubble ai-bubble">
+          <text class="answer" user-select>{{item.content}}</text>
+          <view class="meta" wx:if="{{item.latencyMs}}">耗时 {{item.latencyMs}} ms</view>
+          <view class="warn-box" wx:if="{{item.issues && item.issues.length}}">
+            数值一致性提醒：{{item.issues[0]}}
+          </view>
+          <view
+            class="sources-toggle"
+            wx:if="{{item.sources && item.sources.length}}"
+            bindtap="toggleSources"
+            data-id="{{item.id}}"
+          >
+            {{item.showSources ? '收起' : '查看'}} {{item.sources.length}} 条药典来源
+          </view>
+          <view wx:if="{{item.showSources}}">
+            <view class="source" wx:for="{{item.sources}}" wx:for-item="src" wx:key="chunk_id">
+              <view
+                class="source-title"
+                bindtap="openGraph"
+                data-name="{{src.drug_name}}"
+              >{{src.drug_name}} · {{src.section}} · 图谱</view>
+              <view class="source-body">{{src.content}}</view>
+            </view>
+          </view>
+          <view class="ref-images" wx:if="{{item.images && item.images.length}}">
+            <view class="ref-label">{{item.imageDrug}} · 形态参考</view>
+            <view class="ref-row">
+              <image
+                wx:for="{{item.images}}"
+                wx:for-item="img"
+                wx:key="thumb_url"
+                class="ref-img"
+                src="{{img.thumb_url}}"
+                mode="aspectFill"
+                show-menu-by-longpress
+              />
+            </view>
+            <view class="ref-note">{{item.imageDisclaimer}}</view>
+          </view>
+        </view>
+      </view>
+    </block>
+    <view wx:if="{{loading}}" class="row ai">
+      <view class="bubble ai-bubble loading">正在检索药典并生成回答…</view>
+    </view>
+    <view id="thread-end" class="thread-end"></view>
+  </scroll-view>
+
+  <view class="composer safe-bottom">
+    <view class="disclaimer">本回答依据药典检索生成，不能替代执业医师诊断或处方。具体用药请遵医嘱。</view>
+    <view class="bar">
+      <textarea
+        class="input"
+        value="{{input}}"
+        maxlength="500"
+        confirm-type="send"
+        hold-keyboard
+        auto-height
+        adjust-position
+        show-confirm-bar="{{false}}"
+        placeholder="给《中国药典》提问…"
+        bindinput="onInput"
+        bindconfirm="send"
+      />
+      <view class="send {{(!input || loading) ? 'disabled' : ''}}" bindtap="send">发送</view>
+      <view class="reset" bindtap="resetSession">新会话</view>
+    </view>
+  </view>
+</view>
